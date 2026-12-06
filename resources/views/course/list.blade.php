@@ -14,6 +14,19 @@
 
     <br><br>
 
+    {{-- Course Search --}}
+    <div class="form-group">
+        <label for="course-search">Search Courses</label>
+
+        <input
+            type="search"
+            id="course-search"
+            placeholder="Search by course name..."
+        >
+    </div>
+
+    <br>
+
     <table border="1" cellpadding="10">
 
         <thead>
@@ -28,7 +41,8 @@
             </tr>
         </thead>
 
-        <tbody>
+        <tbody id="course-results">
+
             @forelse ($courses as $course)
 
                 <tr>
@@ -55,9 +69,157 @@
                 </tr>
 
             @endforelse
+
         </tbody>
 
     </table>
+
+    {{-- Course Search JavaScript --}}
+    <script>
+
+        const searchInput = document.querySelector('#course-search');
+        const courseResults = document.querySelector('#course-results');
+
+        let searchTimeout;
+        let courseController = null;
+
+        // Search courses using Fetch API
+        async function searchCourses(search) {
+
+            // Cancel previous request
+            if (courseController) {
+                courseController.abort();
+            }
+
+            // Create a new AbortController
+            courseController = new AbortController();
+
+            // Build search URL
+            const params = new URLSearchParams({
+                search: search
+            });
+
+            const url = "{{ route('courses.search') }}?" + params.toString();
+
+            try {
+
+                // Send Fetch request
+                const response = await fetch(url, {
+                    signal: courseController.signal,
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                });
+
+                // Check response status
+                if (!response.ok) {
+                    throw new Error('Failed to search courses.');
+                }
+
+                // Convert response to JSON
+                const courses = await response.json();
+
+                // Clear existing table rows
+                courseResults.innerHTML = '';
+
+                // Display no results message
+                if (courses.length === 0) {
+                    courseResults.innerHTML = `
+                        <tr>
+                            <td colspan="7">No courses found.</td>
+                        </tr>
+                    `;
+                    return;
+                }
+
+                // Build table rows
+                courses.forEach(course => {
+                    courseResults.innerHTML += buildTableRow(course);
+                });
+
+            } catch (error) {
+
+                // Ignore cancelled requests
+                if (error.name === 'AbortError') {
+                    return;
+                }
+
+                console.error('Course search error:', error);
+
+                courseResults.innerHTML = `
+                    <tr>
+                        <td colspan="7">
+                            Unable to load courses. Please try again.
+                        </td>
+                    </tr>
+                `;
+            }
+        }
+
+        // Build table row for each course
+        function buildTableRow(course) {
+
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')
+                ?.getAttribute('content') || @json(csrf_token());
+
+            // Escape values before inserting into HTML
+            const escapeHTML = (value) => {
+                return String(value ?? '').replace(/[&<>"']/g, char => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#039;'
+                })[char]);
+            };
+
+            return `
+                <tr>
+                    <td>${escapeHTML(course.id)}</td>
+                    <td>${escapeHTML(course.name)}</td>
+                    <td>${escapeHTML(course.duration)} days</td>
+                    <td>Rs. ${Number(course.fee).toFixed(2)}</td>
+                    <td>${escapeHTML(course.difficulty)}</td>
+                    <td>${course.is_active ? 'Yes' : 'No'}</td>
+
+                    <td>
+                        <a href="/courses/${encodeURIComponent(course.id)}">View</a>
+                        |
+                        <a href="/courses/${encodeURIComponent(course.id)}/edit">Edit</a>
+                        |
+
+                        <form
+                            action="/courses/${encodeURIComponent(course.id)}"
+                            method="POST"
+                            style="display:inline"
+                            onsubmit="return confirm('Are you sure you want to delete this record?')"
+                        >
+                            <input type="hidden" name="_token" value="${csrfToken}">
+                            <input type="hidden" name="_method" value="DELETE">
+
+                            <button type="submit">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            `;
+        }
+
+        // Debouncing
+        searchInput.addEventListener('input', function() {
+
+            // Clear previous timeout
+            clearTimeout(searchTimeout);
+
+            // Start a new timeout
+            searchTimeout = setTimeout(() => {
+
+                searchCourses(this.value);
+
+            }, 300);
+
+        });
+
+    </script>
 
     <x-footer />
 
